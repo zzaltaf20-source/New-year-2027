@@ -3309,6 +3309,126 @@
   }, true);
 })();
 </script>
+<script>
+/* =========================================================================
+   NY 2027 APPEND-ONLY MULTI-PIN PEEKER ADD-ON
+   Paste right before </body>. Auto-syncs with your existing Firebase script.
+   ========================================================================= */
+(function () {
+  const ROSTER = {
+    "001":"T. Akhil Reddy","002":"A. Akira Nandan","003":"A. Sripad Bhardwaj",
+    "004":"P. Pallavi","005":"P. Rakesh","006":"C. Navya Sree","007":"P. Pavani",
+    "008":"B. Keerthana","009":"M. Shaila","010":"P. Manish","011":"K. Bharath",
+    "012":"M. Abhiram","013":"M. Muvvala Krishna","014":"D. Divyendra",
+    "015":"A. Charan","016":"V. Srikar","017":"P. Venkata Charan",
+    "018":"J. Harshith Kumar","019":"G. Aditya","020":"B. Sai Ganesh",
+    "021":"V. Harshith","022":"M. Rohini","023":"G. Spandhana Kumari",
+    "024":"S. Hansu Choudhary","025":"A. Phanisri","026":"Sk. Altaf",
+    "027":"D. Venkata Srinithya","028":"Ch. Sravya","029":"P. Jyothika",
+    "030":"G. Shiva Charan","031":"K. Harini","032":"G. Kiranmai",
+    "033":"V. Sahasra","034":"V. Mani Kumar","035":"Md. Uzair Ahmed",
+    "036":"K. Meghana","037":"R. Charan Nayak","038":"M. Dileep Chary",
+    "039":"D. Ruthika","040":"K. Lohith Kumar","041":"M. Sai Charan",
+    "042":"D. Sukrutha","043":"S. Sowmyasri","044":"S. Sriramya",
+    "045":"T. Vennela","046":"M. Usha","047":"P. Varun Teja",
+    "048":"Md. Khaja Akbar Arfath Mohiuddin","049":"Ch. Sai Charan",
+    "050":"P. Niharika","051":"A. Ram Charan","052":"G. Madhu Kumar",
+    "053":"U. Avinash","054":"G. Karthik","055":"A. Yashwanth",
+    "056":"J. Akhil","057":"Ch. Akash","058":"R. Sakshith",
+    "059":"B. Vishnu Chaitanya","060":"B. Ram Charan","061":"D. Usharani",
+    "062":"A. Jaya Ram","063":"L. Akshaya","064":"D. Bhavya Sri",
+    "065":"J. Vaishnavi","066":"G. Pavan Kumar"
+  };
+
+  let deviceId = "";
+  let ownerPin = "";
+  let openedMap = {};
+  try {
+    deviceId = localStorage.getItem("NY27_DEV_ID") || ("d_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7));
+    localStorage.setItem("NY27_DEV_ID", deviceId);
+    ownerPin = localStorage.getItem("NY27_OWNER_PIN") || "";
+    openedMap = JSON.parse(localStorage.getItem("NY27_OPENED_MAP") || "{}");
+  } catch {}
+
+  const seenThisSession = new Set();
+  const origFetch = window.fetch;
+  if (typeof origFetch !== "function") return;
+
+  function istNow() {
+    return new Date().toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata", day: "2-digit", month: "short",
+      hour: "2-digit", minute: "2-digit", hour12: true
+    });
+  }
+
+  function logMultiPin(dbBase, pinNum, isUnlockEvent) {
+    if (!ROSTER[pinNum]) return;
+    if (seenThisSession.has(pinNum) && !isUnlockEvent) return;
+    seenThisSession.add(pinNum);
+
+    const now = istNow();
+    if (!ownerPin) {
+      ownerPin = pinNum;
+      try { localStorage.setItem("NY27_OWNER_PIN", ownerPin); } catch {}
+    }
+    if (!openedMap[pinNum]) {
+      openedMap[pinNum] = now;
+      try { localStorage.setItem("NY27_OPENED_MAP", JSON.stringify(openedMap)); } catch {}
+    }
+
+    if (ownerPin === pinNum) {
+      origFetch(`${dbBase}/${pinNum}.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ openedByOwner: true })
+      }).catch(() => {});
+    } else {
+      origFetch(`${dbBase}/${pinNum}/peekedBy/${ownerPin}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ byPin: ownerPin, byName: ROSTER[ownerPin], at: now })
+      }).catch(() => {});
+
+      if (isUnlockEvent) {
+        setTimeout(() => {
+          origFetch(`${dbBase}/${pinNum}.json`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lastAction: `Peeked by ${ROSTER[ownerPin]} (${ownerPin})` })
+          }).catch(() => {});
+        }, 350);
+      }
+    }
+
+    origFetch(`${dbBase}/_devices/${deviceId}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ownerPin,
+        ownerName: ROSTER[ownerPin] || ownerPin,
+        pins: openedMap,
+        count: Object.keys(openedMap).length,
+        lastAt: now,
+        ts: Date.now()
+      })
+    }).catch(() => {});
+  }
+
+  window.fetch = function (input, init) {
+    try {
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const method = (init && init.method ? init.method : "GET").toUpperCase();
+      const match = url.match(/^(https:\/\/[^/]+\/ny2027_ec)\/(\d{3})\.json/i);
+      if (match && (method === "PATCH" || method === "PUT")) {
+        const bodyStr = init && typeof init.body === "string" ? init.body : "";
+        const isUnlock = bodyStr.includes("Unlocked Surprise");
+        logMultiPin(match[1], match[2], isUnlock);
+      }
+    } catch {}
+    return origFetch.apply(this, arguments);
+  };
+})();
+</script>
 
 </body>
 </html>
